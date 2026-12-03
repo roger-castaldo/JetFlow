@@ -41,7 +41,8 @@ internal static class StreamsHelper
         await jsContext.CreateOrUpdateStreamAsync(new(subjectMapper.CountersStreamName, [subjectMapper.CountersFilter])
         {
             AllowMsgCounter = true,
-            AllowDirect = true
+            AllowDirect = true, 
+            DuplicateWindow = TimeSpan.FromMinutes(30)
         });
     }
 

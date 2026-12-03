@@ -231,7 +231,7 @@ internal class WorkflowContext
             return;
         }
         await serviceConnection.StartWorkflowDelayAsync(message, delay, cancellationToken);
-        await metricsHelper.SuspendWorkflowAsync(cancellationToken);
+        await metricsHelper.SuspendWorkflowAsync(message.MessageID,cancellationToken);
         throw SuspendWorkflow(WorkflowExitType.Delay, delay);
     }
 
@@ -251,7 +251,7 @@ internal class WorkflowContext
             }
         }
         await serviceConnection.SuspendWorkflowAsync(message, index, cancellationToken);
-        await metricsHelper.SuspendWorkflowAsync(cancellationToken);
+        await metricsHelper.SuspendWorkflowAsync(message.MessageID,cancellationToken);
         throw SuspendWorkflow(WorkflowExitType.ExternalEvent);
     }
 

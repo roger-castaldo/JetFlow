@@ -32,7 +32,6 @@ internal class InternalNatsConnection(INatsConnection connection, INatsJSContext
     private const string TTLHeader = "Nats-TTL";
     private const string ScheduleTargetHeader = "Nats-Schedule-Target";
     private const string ScheduledTargetTTL = "Nats-Schedule-TTL";
-    private const string MessageIdHeader = "Nats-Msg-Id";
     private const string BatchIdHeader = "Nats-Batch-Id";
     private const string BatchSequenceHeader = "Nats-Batch-Sequence";
     private const string BatchCommitHeader = "Nats-Batch-Commit";
@@ -133,7 +132,7 @@ internal class InternalNatsConnection(INatsConnection connection, INatsJSContext
     {
         if (timeout.HasValue)
             headers.Add(TTLHeader, CreateTTLString(timeout.Value));
-        headers.Add(MessageIdHeader, messageId);
+        headers.Add(Constants.NatsMessageIdHeader, messageId);
         return TraceHelper.InjectCurrentActivity(headers);
     }
     private static NatsHeaders AppendScheduleHeaders(NatsHeaders headers, string cronString, string destinationSubject, TimeSpan? timeout)
@@ -146,10 +145,10 @@ internal class InternalNatsConnection(INatsConnection connection, INatsJSContext
     }
     public ValueTask PublishMessageAsync(PublishMessage message, CancellationToken cancellationToken = default)
         => PublishMessageAsync(message.Subject, message.Data, AppendDefaultHeaders(message.Headers, message.Id, message.Timeout), cancellationToken);
-    public ValueTask IncrementCounterAsync(string counterSubject, CancellationToken cancellationToken = default)
-        => PublishMessageAsync(counterSubject, Array.Empty<byte>(), new NatsHeaders() { { NatsCounterHeader, "+1" } }, cancellationToken);
-    public ValueTask DecrementCounterAsync(string counterSubject, CancellationToken cancellationToken = default)
-        => PublishMessageAsync(counterSubject, Array.Empty<byte>(), new NatsHeaders() { { NatsCounterHeader, "-1" } }, cancellationToken);
+    public ValueTask IncrementCounterAsync(string counterSubject,string messageId, CancellationToken cancellationToken = default)
+        => PublishMessageAsync(counterSubject, Array.Empty<byte>(), new NatsHeaders() { { NatsCounterHeader, "+1" }, { Constants.NatsMessageIdHeader, messageId } }, cancellationToken, ensureSuccess:false);
+    public ValueTask DecrementCounterAsync(string counterSubject, string messageId, CancellationToken cancellationToken = default)
+        => PublishMessageAsync(counterSubject, Array.Empty<byte>(), new NatsHeaders() { { NatsCounterHeader, "-1" }, { Constants.NatsMessageIdHeader, messageId } }, cancellationToken, ensureSuccess: false);
     public ValueTask PublishScheduledMessageAsync(ScheduledPublishMessage message, CancellationToken cancellationToken = default)
         => PublishMessageAsync(message.Subject,
             message.Data,
@@ -298,7 +297,7 @@ internal class InternalNatsConnection(INatsConnection connection, INatsJSContext
         TraceHelper.AddPublishEvent(subject);
     }
     public static string GetMessageID(NatsHeaders? headers)
-        => (headers?.TryGetValue(MessageIdHeader, out var id)==true ? id.ToString() : string.Empty);
+        => (headers?.TryGetValue(Constants.NatsMessageIdHeader, out var id)==true ? id.ToString() : string.Empty);
     public ValueTask<INatsJSConsumer> CreateOrUpdateConsumerAsync(
         string stream,
         ConsumerConfig config,

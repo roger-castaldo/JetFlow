@@ -118,6 +118,7 @@ internal record EventMessage
                     throw new ArgumentException($"Invalid subject format: {subject}", nameof(subject));
             }
         }
+        MessageID = ExtractHeader(headers, Constants.NatsMessageIdHeader)??string.Empty;
         ActivityID = match.Groups["activityId"].Success ? uint.Parse(match.Groups["activityId"].Value) : ExtractHeader<uint>(headers, Constants.ActivityIDHeader, value => uint.Parse(value));
         ParallelActivityIndex = match.Groups["parallelIndex"].Success ? uint.Parse(match.Groups["parallelIndex"].Value) : ExtractHeader<uint>(headers, Constants.ParalellActivityIndexHeader, value => uint.Parse(value));
         ActivityName = ExtractHeader(headers, Constants.ActivityNameHeader);
@@ -142,6 +143,7 @@ internal record EventMessage
         this.inProgress = inProgress;
     }
 
+    public string MessageID {get; private init;}
     public DateTimeOffset RecievedTimestamp { get; private init; }
     public string? Namespace { get; private init; }
     public string WorkflowSubjectName { get; private init; }

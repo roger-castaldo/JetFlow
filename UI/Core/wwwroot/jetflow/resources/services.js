@@ -5,6 +5,19 @@ export const GetConfig = async () => {
     throw 'Unable to get config';
 }
 
+export const HasPermission = async(permission) => {
+    let result = await fetch('/jetflow/hasPermission',{
+        method:'POST',
+        body:JSON.stringify(permission),
+        headers:{
+            'Content-Type':'application/json'
+        }
+    });
+    if (!result.ok)
+        return false;
+    return await result.json();
+}
+
 export const GetDashboardStream = (namespace) => new EventSource('/jetflow/dashboard'+(namespace===null || namespace===undefined ? '' : `?ns=${namespace}`));
 
 export const GetLatestActivityPerformance = async (namespace) => {
@@ -45,7 +58,10 @@ export const AddNamespace = async (namespace) => {
     let result = await fetch('/jetflow/namespaces',
         {
             method:'POST',
-            body:JSON.stringify({ns:namespace})
+            body:JSON.stringify({ns:namespace}),
+            headers:{
+                'Content-Type':'application/json'
+            }
         }
     );
     return result.ok;

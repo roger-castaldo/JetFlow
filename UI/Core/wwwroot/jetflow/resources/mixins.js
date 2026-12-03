@@ -155,7 +155,11 @@ export const SlotRef = defineComponent({
 });
 
 export const Constants = {
-    namespaceName: 'namespace'
+    namespaceName: 'namespace',
+    permissions:{
+        AdminNamespaces:'ModifyNamespaces',
+        AdminArguments:'ModifyArguments'
+    }
 };
 
 export const shrinkString = (str, maxLength) => {

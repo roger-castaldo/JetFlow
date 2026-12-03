@@ -49,7 +49,7 @@
     import completedFlows from './screens/completedFlows.vue';
     import scheduledFlows from './screens/scheduledFlows.vue';
     import settings from './screens/settings.vue';
-    import {GetNamespaces} from 'services';
+    import {GetNamespaces, HasPermission} from 'services';
     import { translate } from './i18n';
 
     const menu = [
@@ -97,11 +97,16 @@
     const currentComponent = shallowRef(null);
     const currentMenu = ref('dashboard');
     const namespaces = ref([]);
+    const canConfig = ref(false);
 
     const skins = AVAIABLE_SKINS.map((s)=>({value:s,label:s,selected:s===Config.skin.toLowerCase()}));
 
     const mainMenu = computed(()=>{
-        return menu.map(m=>{
+        return menu
+            .filter(m=>m.name!=='settings'
+                || (m.name==='settings' && canConfig.value)
+            )
+            .map(m=>{
             return {
                 icon:m.icon,
                 title:translate(m.title),
@@ -133,7 +138,7 @@
     onMounted(async () => {
         document.getElementById('preload-modal').remove();
         namespaces.value = (await GetNamespaces()).map((ns)=>({value:ns,label:ns,selected:ns===Config.defaultNamespace}));
-
+        canConfig.value = (await HasPermission(Constants.permissions.AdminNamespaces) || await HasPermission(Constants.permissions.AdminArguments))
         currentComponent.value = dashboard;
         ClearProgress();
         Unlock();

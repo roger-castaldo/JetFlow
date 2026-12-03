@@ -1,4 +1,5 @@
-﻿using JetFlow.UI.Handlers;
+﻿using JetFlow.Interfaces;
+using JetFlow.UI.Handlers;
 using JetFlow.UI.Helpers;
 using JetFlow.UI.Interfaces;
 using JetFlow.UI.Messages;
@@ -31,15 +32,20 @@ public static class EndpointRouteBuilderExtension
     /// <param name="routeBuilder">The route builder to register endpoints on.</param>
     /// <returns>The same <see cref="IEndpointRouteBuilder"/> for chaining.</returns>
     public static IEndpointRouteBuilder RegisterJetflowUIEndpoints(this IEndpointRouteBuilder routeBuilder, JetflowUIConfig? config = null)
-        => routeBuilder
-            .RegisterConfigCall(config??new())
+    {
+        config??=new();
+        var namespaceAccessCheck = config.NamespaceAccessCheck??((context,ns)=>ValueTask.FromResult(true));
+        var permissionCheck = config.PermissionCheck??((context, ns) => ValueTask.FromResult(true));
+        return routeBuilder
+            .RegisterConfigCall(config, permissionCheck)
             .RegisterWebFiles()
-            .RegisterPerformanceEndpoints()
-            .RegisterNamespaceEndpoints()
-            .RegisterQueryEndpoints()
-            .RegisterScheduledEndpoints()
-            .RegisterWorkflowDefinitionEndpoints()
-            .RegisterActivityDefinitionEndpoints();
+            .RegisterPerformanceEndpoints(namespaceAccessCheck)
+            .RegisterNamespaceEndpoints(permissionCheck, namespaceAccessCheck)
+            .RegisterQueryEndpoints(namespaceAccessCheck)
+            .RegisterScheduledEndpoints(namespaceAccessCheck)
+            .RegisterWorkflowDefinitionEndpoints(permissionCheck, namespaceAccessCheck)
+            .RegisterActivityDefinitionEndpoints(permissionCheck, namespaceAccessCheck);
+    }
 
     private static IFileInfo LocateFile(IFileProvider fileProvider, string path)
     {
@@ -57,11 +63,15 @@ public static class EndpointRouteBuilderExtension
         return fileInfo;
     }
 
-    private static IEndpointRouteBuilder RegisterConfigCall(this IEndpointRouteBuilder routeBuilder, JetflowUIConfig config)
+    private static IEndpointRouteBuilder RegisterConfigCall(this IEndpointRouteBuilder routeBuilder, JetflowUIConfig config, Func<HttpContext, Permissions, ValueTask<bool>> permissionCheck)
     {
         routeBuilder.MapGet("/jetflow/config", async () =>
         {
             return Results.Ok(config);
+        });
+        routeBuilder.MapPost("/jetflow/hasPermission", async ([FromBody] Permissions permission, HttpContext context) =>
+        {
+            return Results.Ok(await permissionCheck(context, permission));
         });
         return routeBuilder;
     }
@@ -96,70 +106,93 @@ public static class EndpointRouteBuilderExtension
         return routeBuilder;
     }
 
-    private static IEndpointRouteBuilder RegisterPerformanceEndpoints(this IEndpointRouteBuilder routeBuilder)
+    private static IEndpointRouteBuilder RegisterPerformanceEndpoints(this IEndpointRouteBuilder routeBuilder, Func<HttpContext, string?, ValueTask<bool>> namespaceAccessCheck)
     {
         routeBuilder
-            .MapGet("/jetflow/dashboard", async (string? ns, [FromServices] IActiveFlowService activeFlowService, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
+            .MapGet("/jetflow/dashboard", async (string? ns, HttpContext context, [FromServices] IActiveFlowService activeFlowService, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 return TypedResults.ServerSentEvents(new DashboardEventStream(ns??string.Empty, activeFlowService, dbConnection));
             });
         routeBuilder
-            .MapGet("/jetflow/performance/workflow", async ([FromQuery] string? ns, [FromQuery] string? workflowName, [FromQuery] DateTime startTime, [FromQuery] DateTime endTime, [FromServices] IDbConnection dbConnection) => 
+            .MapGet("/jetflow/performance/workflow", async ([FromQuery] string? ns, [FromQuery] string? workflowName, [FromQuery] DateTime startTime, [FromQuery] DateTime endTime, HttpContext context, [FromServices] IDbConnection dbConnection) => 
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 if (workflowName is null)
                     return Results.Ok(await dbConnection.ExtractWorkflowPerformanceDataAsync(ns, startTime.ToUniversalTime(), endTime.ToUniversalTime()));
                 return Results.Ok(await dbConnection.ExtractWorkflowPerformanceDataAsync(ns, workflowName, startTime.ToUniversalTime(), endTime.ToUniversalTime()));
             });
         routeBuilder
-            .MapGet("/jetflow/performance/workflow/latest", async ([FromQuery] string? ns, [FromServices] IDbConnection dbConnection) =>
+            .MapGet("/jetflow/performance/workflow/latest", async ([FromQuery] string? ns, HttpContext context, [FromServices] IDbConnection dbConnection) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 return Results.Ok(await dbConnection.GetLatestWorkflowPerformanceDataAsync(ns));
             });
         routeBuilder
-            .MapGet("/jetflow/performance/activity", async ([FromQuery] string? ns, [FromQuery] string? activityName, [FromQuery] DateTime startTime, [FromQuery] DateTime endTime, [FromServices] IDbConnection dbConnection) =>
+            .MapGet("/jetflow/performance/activity", async ([FromQuery] string? ns, [FromQuery] string? activityName, [FromQuery] DateTime startTime, [FromQuery] DateTime endTime, HttpContext context, [FromServices] IDbConnection dbConnection) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 if (activityName is null)
                     return Results.Ok(await dbConnection.ExtractActivityPerformanceDataAsync(ns, startTime.ToUniversalTime(), endTime.ToUniversalTime()));
                 return Results.Ok(await dbConnection.ExtractActivityPerformanceDataAsync(ns, activityName, startTime.ToUniversalTime(), endTime.ToUniversalTime()));
             });
         routeBuilder
-            .MapGet("/jetflow/performance/activity/latest", async ([FromQuery] string? ns, [FromServices] IDbConnection dbConnection) =>
+            .MapGet("/jetflow/performance/activity/latest", async ([FromQuery] string? ns, HttpContext context, [FromServices] IDbConnection dbConnection) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 return Results.Ok(await dbConnection.GetLatestActivityPerformanceDataAsync(ns));
             });
         return routeBuilder;
     }
 
-    private static IEndpointRouteBuilder RegisterNamespaceEndpoints(this IEndpointRouteBuilder routeBuilder)
+    private static IEndpointRouteBuilder RegisterNamespaceEndpoints(this IEndpointRouteBuilder routeBuilder, Func<HttpContext, Permissions, ValueTask<bool>> permissionCheck, Func<HttpContext, string?, ValueTask<bool>> namespaceAccessCheck)
     {
         routeBuilder
-            .MapGet("/jetflow/namespaces", async ([FromServices] IConfigService configService, CancellationToken cancellation) =>
+            .MapGet("/jetflow/namespaces", async (HttpContext context,[FromServices] IConfigService configService, CancellationToken cancellation) =>
             {
-                return await configService.GetCurrentNamespacesAsync();
+                var namespaces = await configService.GetCurrentNamespacesAsync();
+                IEnumerable<string?> result = [];
+                foreach(var ns in namespaces)
+                {
+                    if (await namespaceAccessCheck(context, ns))
+                        result = result.Append(ns);
+                }
+                return Results.Ok(result);
             });
         routeBuilder
-            .MapPost("/jetflow/namespaces", async ([FromBody] string? ns, [FromServices] IConfigService configService, CancellationToken cancellation) =>
+            .MapPost("/jetflow/namespaces", async ([FromBody] string? ns, HttpContext context, [FromServices] IConfigService configService, CancellationToken cancellation) =>
             {
+                if (!await permissionCheck(context, Permissions.ModifyArguments))
+                    return Results.Forbid();
                 await configService.RegisterNamespaceAsync(ns);
-                return;
+                return Results.NoContent();
             });
         routeBuilder
-            .MapDelete("/jetflow/namespaces/{ns}", async (string? ns, [FromServices] IConfigService configService, CancellationToken cancellation) =>
+            .MapDelete("/jetflow/namespaces/{ns}", async (string? ns, HttpContext context, [FromServices] IConfigService configService, CancellationToken cancellation) =>
             {
+                if (!await permissionCheck(context, Permissions.ModifyArguments) || !await namespaceAccessCheck(context,ns))
+                    return Results.Forbid();
                 await configService.UnregisterNamespaceAsync(ns);
-                return;
+                return Results.NoContent();
             });
         return routeBuilder;
     }
 
-    private static IEndpointRouteBuilder RegisterQueryEndpoints(this IEndpointRouteBuilder routeBuilder)
+    private static IEndpointRouteBuilder RegisterQueryEndpoints(this IEndpointRouteBuilder routeBuilder, Func<HttpContext, string?, ValueTask<bool>> namespaceAccessCheck)
     {
         routeBuilder
-            .MapQuery("/jetflow/query/activeflows", async ([FromBody] WorkflowQuery query, [FromServices] IActiveFlowService activeFlowService,
+            .MapQuery("/jetflow/query/activeflows", async ([FromBody] WorkflowQuery query, HttpContext context, [FromServices] IActiveFlowService activeFlowService,
             [FromServices] IConfigService configService, CancellationToken cancellation) =>
             {
                 if (query is null)
                     return Results.BadRequest("Query parameter is required.");
+                if (!await namespaceAccessCheck(context, query.WorkflowNamespace))
+                    return Results.Forbid();
                 var result = await activeFlowService.QueryActiveFlowsAsync(
                     query.WorkflowNamespace, 
                     query.WorkflowName, 
@@ -171,11 +204,13 @@ public static class EndpointRouteBuilderExtension
                 return Results.Ok(new WorkflowQueryResponse<ActiveWorkflow>(await WorkflowsHelper.MaskArgumentsAsync(configService, query.WorkflowNamespace, result), result.LastOffset));
             });
         routeBuilder
-            .MapQuery("/jetflow/query/archivedflows", async ([FromBody] ArchivedWorkflowQuery query, [FromServices] IDbConnection dbConnection,
+            .MapQuery("/jetflow/query/archivedflows", async ([FromBody] ArchivedWorkflowQuery query, HttpContext context, [FromServices] IDbConnection dbConnection,
             [FromServices] IConfigService configService, CancellationToken cancellation) =>
             {
                 if (query is null)
                     return Results.BadRequest("Query parameter is required.");
+                if (!await namespaceAccessCheck(context, query.WorkflowNamespace))
+                    return Results.Forbid();
                 var result = await dbConnection.FindArchivedWorkflowAsync(
                     query.WorkflowNamespace,
                     query.WorkflowName,
@@ -191,27 +226,33 @@ public static class EndpointRouteBuilderExtension
         return routeBuilder;
     }
 
-    private static IEndpointRouteBuilder RegisterScheduledEndpoints(this IEndpointRouteBuilder routeBuilder)
+    private static IEndpointRouteBuilder RegisterScheduledEndpoints(this IEndpointRouteBuilder routeBuilder, Func<HttpContext, string?, ValueTask<bool>> namespaceAccessCheck)
     {
         routeBuilder
-            .MapGet("/jetflow/scheduledflows", async ([FromQuery]string ? ns, [FromServices] IActiveFlowService activeFlowService, CancellationToken cancellation) =>
+            .MapGet("/jetflow/scheduledflows", async ([FromQuery]string ? ns, HttpContext context, [FromServices] IActiveFlowService activeFlowService, CancellationToken cancellation) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 var result = await activeFlowService.ListScheduledWorkflowsAsync(ns);
                 return Results.Ok(result);
             });
         return routeBuilder;
     }
 
-    private static IEndpointRouteBuilder RegisterWorkflowDefinitionEndpoints(this IEndpointRouteBuilder routeBuilder) {
+    private static IEndpointRouteBuilder RegisterWorkflowDefinitionEndpoints(this IEndpointRouteBuilder routeBuilder, Func<HttpContext, Permissions, ValueTask<bool>> permissionCheck, Func<HttpContext, string?, ValueTask<bool>> namespaceAccessCheck) {
         routeBuilder
-            .MapGet("/jetflow/workflows", async ([FromQuery] string? ns, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
+            .MapGet("/jetflow/workflows", async ([FromQuery] string? ns, HttpContext context, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 var result = await dbConnection.ListWorkflowsAsync(ns);
                 return Results.Ok(result);
             });
         routeBuilder
-            .MapGet("/jetflow/workflows/{workflowName}", async (string workflowName, [FromQuery] string? ns, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
+            .MapGet("/jetflow/workflows/{workflowName}", async (string workflowName, [FromQuery] string? ns, HttpContext context, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 var result = await dbConnection.GetWorkflowArgumentDefinitionAsync(ns, workflowName);
                 if (result is null)
                     return Results.NotFound();
@@ -220,17 +261,21 @@ public static class EndpointRouteBuilderExtension
         return routeBuilder;
     }
 
-    private static IEndpointRouteBuilder RegisterActivityDefinitionEndpoints(this IEndpointRouteBuilder routeBuilder)
+    private static IEndpointRouteBuilder RegisterActivityDefinitionEndpoints(this IEndpointRouteBuilder routeBuilder, Func<HttpContext, Permissions, ValueTask<bool>> permissionCheck, Func<HttpContext, string?, ValueTask<bool>> namespaceAccessCheck)
     {
         routeBuilder
-            .MapGet("/jetflow/activities", async ([FromQuery] string? ns, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
+            .MapGet("/jetflow/activities", async ([FromQuery] string? ns, HttpContext context, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 var result = await dbConnection.ListActivitiesAsync(ns);
                 return Results.Ok(result);
             });
         routeBuilder
-            .MapGet("/jetflow/activities/{activityName}", async (string activityName, [FromQuery] string? ns, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
+            .MapGet("/jetflow/activities/{activityName}", async (string activityName, [FromQuery] string? ns, HttpContext context, [FromServices] IDbConnection dbConnection, CancellationToken cancellation) =>
             {
+                if (!await namespaceAccessCheck(context, ns))
+                    return Results.Forbid();
                 var result = await dbConnection.GetActivityArgumentDefinitionAsync(ns, activityName);
                 if (result is null)
                     return Results.NotFound();

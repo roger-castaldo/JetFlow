@@ -33,6 +33,7 @@ internal static class Constants
     public const string ChildWorkflowNameHeader = $"{HeaderBase}child-workflow-name";
     public const string ActivityNameHeader = $"{HeaderBase}activity-name";
     public const string ScheduleDelayHeader = "Nats-Schedule";
+    public const string NatsMessageIdHeader = "Nats-Msg-Id";
 
 
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)

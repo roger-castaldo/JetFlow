@@ -22,18 +22,18 @@ internal class MetricsHelper(InternalNatsConnection natsConnection, SubjectMappe
                 new(TraceConstants.ActivityNameTag, message.ActivityName)
         );
         observationMetricsCollector.CompleteActivity(message.ActivityName, duration);
-        await natsConnection.DecrementCounterAsync(subjectMapper.ActiveActivitiesCounter, cancellationToken);
+        await natsConnection.DecrementCounterAsync(subjectMapper.ActiveActivitiesCounter, $"{message.MessageID}-{message.ActivityAttempt}-activity-end", cancellationToken);
     }
     public async ValueTask TimeoutActivityAsync(EventMessage message, CancellationToken cancellationToken = default)
     {
         observationMetricsCollector.TimeoutActivity(message.ActivityName);
         if (!Equals(message.ActivityEventType, ActivityEventTypes.Timeout))
-            await natsConnection.DecrementCounterAsync(subjectMapper.ActiveActivitiesCounter, cancellationToken);
+            await natsConnection.DecrementCounterAsync(subjectMapper.ActiveActivitiesCounter, $"{message.MessageID}-{message.ActivityAttempt}-activity-timeout", cancellationToken);
     }
     public async ValueTask FailActivityAsync(EventMessage message, CancellationToken cancellationToken = default)
     {
         observationMetricsCollector.FailActivity(message.ActivityName);
-        await natsConnection.DecrementCounterAsync(subjectMapper.ActiveActivitiesCounter, cancellationToken);
+        await natsConnection.DecrementCounterAsync(subjectMapper.ActiveActivitiesCounter, $"{message.MessageID}-{message.ActivityAttempt}-activity-fail", cancellationToken);
     }
     public async ValueTask<long> StartActivityAsync(EventMessage message, CancellationToken cancellationToken = default)
     {
@@ -46,7 +46,7 @@ internal class MetricsHelper(InternalNatsConnection natsConnection, SubjectMappe
             );
             observationMetricsCollector.StartActivity(message.ActivityName, message.RecievedTimestamp.Subtract(message.Metadata.Value.Timestamp));
         }
-        await natsConnection.IncrementCounterAsync(subjectMapper.ActiveActivitiesCounter, cancellationToken);
+        await natsConnection.IncrementCounterAsync(subjectMapper.ActiveActivitiesCounter, $"{message.MessageID}-{message.ActivityAttempt}-activity-start", cancellationToken);
         return Stopwatch.GetTimestamp();
     }
     public async ValueTask ProcessWorkflowMessageAsync(EventMessage message, CancellationToken cancellationToken = default)
@@ -61,27 +61,27 @@ internal class MetricsHelper(InternalNatsConnection natsConnection, SubjectMappe
         {
             WorkflowStarted.Add(1, new KeyValuePair<string, object?>(TraceConstants.WorkflowNameTag, message.WorkflowName));
             observationMetricsCollector.StartWorkflow(message.WorkflowName, message.RecievedTimestamp.Subtract(message.Metadata?.Timestamp ?? message.RecievedTimestamp));
-            await natsConnection.IncrementCounterAsync(subjectMapper.ActiveWorkflowsCounter, cancellationToken);
+            await natsConnection.IncrementCounterAsync(subjectMapper.ActiveWorkflowsCounter, $"{message.MessageID}-workflow-start", cancellationToken);
         }
         else
         {
             observationMetricsCollector.RecordWorkflowLatency(message.WorkflowName, message.RecievedTimestamp.Subtract(message.Metadata?.Timestamp ?? message.RecievedTimestamp));
             if (Equals(message.WorkflowEventType, WorkflowEventTypes.DelayEnd) || Equals(message.WorkflowEventType, WorkflowEventTypes.Resumed))
-                await natsConnection.DecrementCounterAsync(subjectMapper.SuspendedWorkflowsCounter, cancellationToken);
+                await natsConnection.DecrementCounterAsync(subjectMapper.SuspendedWorkflowsCounter, $"{message.MessageID}-suspend-end", cancellationToken);
         }
         
     }
-    public ValueTask SuspendWorkflowAsync(CancellationToken cancellationToken = default)
-        => natsConnection.IncrementCounterAsync(subjectMapper.SuspendedWorkflowsCounter, cancellationToken);
+    public ValueTask SuspendWorkflowAsync(string messageID, CancellationToken cancellationToken = default)
+        => natsConnection.IncrementCounterAsync(subjectMapper.SuspendedWorkflowsCounter, $"{messageID}-suspend-start", cancellationToken);
 
-    public async Task EndWorkflowAsync(string workflowName, bool success, CancellationToken cancellationToken)
+    public async Task EndWorkflowAsync(string workflowName, bool success, string messageID, CancellationToken cancellationToken)
     {
         WorkflowCompleted.Add(1, new KeyValuePair<string, object?>(TraceConstants.WorkflowNameTag, workflowName));
         if (success)
             observationMetricsCollector.CompleteWorkflow(workflowName);
         else
             observationMetricsCollector.FailWorkflow(workflowName);
-        await natsConnection.DecrementCounterAsync(subjectMapper.ActiveWorkflowsCounter, cancellationToken);
+        await natsConnection.DecrementCounterAsync(subjectMapper.ActiveWorkflowsCounter, $"{messageID}-workflow-end", cancellationToken);
     }
 
     public void PurgeWorkflow(string workflowName)
