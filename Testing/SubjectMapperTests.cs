@@ -37,6 +37,7 @@ public class SubjectMapperTests
         Assert.AreEqual($"jetflow.{subjectNamespace}wkf.{workflowName}.{instance}.suspended", subjectMapper.WorkflowSuspended(workflowName, instance));
         Assert.AreEqual($"jetflow.{subjectNamespace}wkf.{workflowName}.{instance}.resumed", subjectMapper.WorkflowResumed(workflowName, instance));
         Assert.AreEqual($"jetflow.{subjectNamespace}wkf.{workflowName}.{instance}.timer", subjectMapper.WorkflowTimer(workflowName, instance));
+        Assert.AreEqual($"jetflow.{subjectNamespace}wkf.{workflowName}.{instance}.cancelled", subjectMapper.WorkflowCancelled(workflowName, instance));
         Assert.AreEqual($"jetflow.{subjectNamespace}wkf.{workflowName}.{instance}.{stepName}.{stepIndex}.stepstart", subjectMapper.WorkflowStepStart(workflowName, instance, stepName,stepIndex));
         Assert.AreEqual($"jetflow.{subjectNamespace}wkf.{workflowName}.{instance}.{stepName}.{stepIndex}.stepend", subjectMapper.WorkflowStepEnd(workflowName, instance, stepName, stepIndex));
         Assert.AreEqual($"jetflow.{subjectNamespace}wkf.{workflowName}.{instance}.{stepName}.{stepIndex}.stepretry", subjectMapper.WorkflowStepRetry(workflowName, instance, stepName, stepIndex));

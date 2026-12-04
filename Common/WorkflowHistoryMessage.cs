@@ -10,7 +10,11 @@ internal readonly record struct WorkflowHistoryMessage(
     NatsHeaders? Headers,
     BufferPointer Data);
 
-internal sealed class WorkflowHistory :
+internal sealed class WorkflowHistory(
+    string suspendedSubject,
+    string resumedSubject,
+    string cancelledSubject
+    ) :
     IEnumerable<WorkflowHistoryMessage>,
     IDisposable
 {
@@ -22,9 +26,19 @@ internal sealed class WorkflowHistory :
     public TimeSpan EstimatedLoadTime { get; set; } = TimeSpan.Zero;
     public EventMessage? StartMessage { get; set; }
     public WorkflowOptions? Options { get; set; }
+    public bool IsSuspended { get; private set; } = false;
+    private int? cancelledIndex = null;
+    public bool IsCancelled => cancelledIndex.HasValue;
+    public WorkflowHistoryMessage? CancellationMessage => cancelledIndex.HasValue ? messages[cancelledIndex.Value] : null;
 
     public void Add(INatsJSMsg<byte[]> message)
     {
+        if (Equals(message.Subject, suspendedSubject))
+            IsSuspended = true;
+        else if (Equals(message.Subject, resumedSubject))
+            IsSuspended = false;
+        else if (Equals(message.Subject, cancelledSubject))
+            cancelledIndex = messages.Count;
         BufferPointer pointer = buffer.Write(message.Data);
         LastSequenceNumber = message.Metadata?.Sequence.Stream??LastSequenceNumber;
 

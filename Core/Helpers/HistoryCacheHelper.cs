@@ -21,11 +21,19 @@ internal static class HistoryCacheHelper
     private static string GetKey(EventMessage message)
         => $"{message.WorkflowName}.{message.WorkflowId}";
 
-    public static WorkflowHistory ObtainHistory(EventMessage message)
+    public static WorkflowHistory ObtainHistory(EventMessage message, SubjectMapper subjectMapper)
     {
         if (historyCache.TryGetValue<WorkflowHistory>(GetKey(message), out var history))
-            return history?? [];
-        return [];
+            return history?? new(
+                subjectMapper.WorkflowSuspended(message.WorkflowSubjectName, message.WorkflowId),
+                subjectMapper.WorkflowResumed(message.WorkflowSubjectName, message.WorkflowId),
+                subjectMapper.WorkflowCancelled(message.WorkflowSubjectName, message.WorkflowId)
+            );
+        return new(
+                subjectMapper.WorkflowSuspended(message.WorkflowSubjectName, message.WorkflowId),
+                subjectMapper.WorkflowResumed(message.WorkflowSubjectName, message.WorkflowId),
+                subjectMapper.WorkflowCancelled(message.WorkflowSubjectName, message.WorkflowId)
+            );
     }
 
     public static void CacheHistory(EventMessage message, WorkflowHistory history, WorkflowExitType exitType, TimeSpan? scheduledDelay = null)

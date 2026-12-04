@@ -13,7 +13,8 @@ internal enum WorkflowEventTypes
     Archived,
     Config,
     Suspended,
-    Resumed
+    Resumed,
+    Cancelled
 }
 
 internal enum ActivityEventTypes

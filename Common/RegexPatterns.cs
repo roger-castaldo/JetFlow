@@ -5,7 +5,7 @@ namespace JetFlow;
 internal static partial class RegexPatterns
 {
     [GeneratedRegex(
-        @"^jetflow\.(?<namespace>[^.]+\.)?(wkf|swf)\.(?<workflowName>[^.]+)\.(?<instance>[^.]+)(?:\.(?<stepName>[^.]+))?(?:\.(?<activityId>[0-9]+))?(?:\.(?<parallelIndex>[0-9]+))?\.(?<eventType>start|end|delaystart|delayend|timer|archived|config|stepstart|stepend|stepretry|suspended|resumed)$", 
+        @"^jetflow\.(?<namespace>[^.]+\.)?(wkf|swf)\.(?<workflowName>[^.]+)\.(?<instance>[^.]+)(?:\.(?<stepName>[^.]+))?(?:\.(?<activityId>[0-9]+))?(?:\.(?<parallelIndex>[0-9]+))?\.(?<eventType>start|end|delaystart|delayend|timer|archived|config|stepstart|stepend|stepretry|suspended|resumed|cancelled)$", 
         RegexOptions.Compiled, 
         500)]
     public static partial Regex WorkflowSubjectRegex { get; }

@@ -18,7 +18,8 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
         WorkflowEventTypes.Start,
         WorkflowEventTypes.StepEnd,
         WorkflowEventTypes.DelayEnd,
-        WorkflowEventTypes.Resumed
+        WorkflowEventTypes.Resumed,
+        WorkflowEventTypes.Cancelled
     ];
     private static readonly WorkflowEventTypes[] EndOperations = [
         WorkflowEventTypes.End
@@ -51,32 +52,40 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
                     throw new InvalidOperationException($"Unknown event type: {message.WorkflowEventType}");
                 await MetricsHelper.ProcessWorkflowMessageAsync(message, CancellationToken);
                 using var context = await WorkflowContext.LoadAsync(ServiceConnection, subjectMapper, messageSerializer, MetricsHelper, message);
-                startMessage=context.StartMessage;
-                var activityResultStatus = message.WorkflowStepResultStatus;
-                var errorMessage = (Equals(message.WorkflowStepResultStatus, ActivityResultStatus.Failure) && message.Data != null ? System.Text.Encoding.UTF8.GetString(message.Data) : null);
-                string? timeoutMessage = null;
-                if (message.WorkflowEventType!=WorkflowEventTypes.Start && message.ParallelActivityCount.HasValue)
+                if (context.IsCancelled && context.IsSuspended)
                 {
-                    (var isComplete, activityResultStatus, errorMessage, timeoutMessage) = context.ExtractParallelActivityStatus();
-                    if (!isComplete)
-                        throw new WorkflowSuspendedException();
+                    isCompleted=true;
+                    throw new WorkflowCancelledException(await context.GetCancellationMessageAsync());
                 }
-                if (context.IsCancelled)
-                    throw new WorkflowCancelledException(context.CancellationMessage);
-                if (!string.IsNullOrEmpty(message.ActivitySubjectName) && activityResultStatus.HasValue)
+                if (!Equals(message.WorkflowEventType, WorkflowEventTypes.Cancelled))
                 {
-                    if (activityResultStatus.Value.HasFlag(ActivityResultStatus.Failure) && context.Options.ErrorOnActivityFailure)
+                    startMessage=context.StartMessage;
+                    var activityResultStatus = message.WorkflowStepResultStatus;
+                    var errorMessage = (Equals(message.WorkflowStepResultStatus, ActivityResultStatus.Failure) && message.Data != null ? System.Text.Encoding.UTF8.GetString(message.Data) : null);
+                    string? timeoutMessage = null;
+                    if (message.WorkflowEventType!=WorkflowEventTypes.Start && message.ParallelActivityCount.HasValue)
                     {
-                        errorMessage??=string.Empty;
-                        if (!string.IsNullOrWhiteSpace(timeoutMessage))
-                            errorMessage = $"{errorMessage}{(!string.IsNullOrWhiteSpace(errorMessage) ? ";" : "")} {timeoutMessage}";
-                        throw new ActivityFailedException(message.ActivityName??message.ActivitySubjectName, errorMessage);
+                        (var isComplete, activityResultStatus, errorMessage, timeoutMessage) = context.ExtractParallelActivityStatus();
+                        if (!isComplete)
+                            throw new WorkflowSuspendedException();
                     }
-                    if (activityResultStatus.Value.HasFlag(ActivityResultStatus.Timeout) && context.Options.ErrorOnActivityTimeout)
-                        throw new ActivityTimeoutException(message.ActivityName??message.ActivitySubjectName, timeoutMessage);
+                    if (context.IsCancelled)
+                        throw new WorkflowCancelledException(await context.GetCancellationMessageAsync());
+                    if (!string.IsNullOrEmpty(message.ActivitySubjectName) && activityResultStatus.HasValue)
+                    {
+                        if (activityResultStatus.Value.HasFlag(ActivityResultStatus.Failure) && context.Options.ErrorOnActivityFailure)
+                        {
+                            errorMessage??=string.Empty;
+                            if (!string.IsNullOrWhiteSpace(timeoutMessage))
+                                errorMessage = $"{errorMessage}{(!string.IsNullOrWhiteSpace(errorMessage) ? ";" : "")} {timeoutMessage}";
+                            throw new ActivityFailedException(message.ActivityName??message.ActivitySubjectName, errorMessage);
+                        }
+                        if (activityResultStatus.Value.HasFlag(ActivityResultStatus.Timeout) && context.Options.ErrorOnActivityTimeout)
+                            throw new ActivityTimeoutException(message.ActivityName??message.ActivitySubjectName, timeoutMessage);
+                    }
+                    await HandleWorkflowEventAsync(context);
+                    isCompleted=true;
                 }
-                await HandleWorkflowEventAsync(context);
-                isCompleted=true;
             }
             catch (UnableToLocateStartMessageException) { /* if this occurs the system potentially has already purged the workflow and the activity was missed */}
             catch (WorkflowSuspendedException)

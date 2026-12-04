@@ -228,11 +228,13 @@ internal partial class ServiceConnection
 
     public async ValueTask CancelWorkflowAsync<TWorkflow>(Guid id, string? reason, CancellationToken cancellationToken)
     {
-        var (cleanedName, _) = NameHelper.GetWorkflowName<TWorkflow>();
+        var (cleanedName, rawName) = NameHelper.GetWorkflowName<TWorkflow>();
         var (data, headers) = await messageSerializer.EncodeAsync<string?>(reason);
+        headers ??=[];
+        headers.TryAdd(Constants.WorkflowNameHeader, rawName);
         await connection.PublishMessageAsync(new(
             data,
-            subjectMapper.WorkflowCancelled(NameHelper.GetWorkflowName<TWorkflow>().cleanedName, id.ToString()),
+            subjectMapper.WorkflowCancelled(cleanedName, id.ToString()),
             headers,
             $"{cleanedName}-{id}-cancelled"
         ));
