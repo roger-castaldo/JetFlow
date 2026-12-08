@@ -20,7 +20,7 @@ internal static class WorkflowsHelper
                     FilterSubject = subject,
                     HeadersOnly = false,
                     InactiveThreshold = TimeSpan.FromSeconds(10),
-                    OptStartTime = DateTimeOffset.UtcNow
+                    OptStartTime = DateTimeOffset.UtcNow.Subtract(TimeSpan.FromSeconds(5))
                 }
             );
         return (consumer, async () =>

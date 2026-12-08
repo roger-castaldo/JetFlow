@@ -158,7 +158,9 @@ export const Constants = {
     namespaceName: 'namespace',
     permissions:{
         AdminNamespaces:'ModifyNamespaces',
-        AdminArguments:'ModifyArguments'
+        AdminArguments:'ModifyArguments',
+        AdminSchedules:'ModifySchedules',
+        CancelFlows:'CancelWorkflows'
     }
 };
 

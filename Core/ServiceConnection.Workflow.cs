@@ -226,11 +226,22 @@ internal partial class ServiceConnection
                subjectMapper.WorkflowCancelled(message.WorkflowSubjectName, message.WorkflowId)
            )).CountAsync(token)>0;
 
-    public async ValueTask CancelWorkflowAsync<TWorkflow>(Guid id, string? reason, CancellationToken cancellationToken)
+    public ValueTask CancelWorkflowAsync<TWorkflow>(Guid id, string? reason, CancellationToken cancellationToken)
     {
         var (cleanedName, rawName) = NameHelper.GetWorkflowName<TWorkflow>();
+        return CancelWorkflowAsync(cleanedName, rawName, id, reason, cancellationToken);
+    }
+
+    public ValueTask CancelWorkflowAsync(string workflowName, Guid id, string? reason, CancellationToken cancellationToken)
+    {
+        var cleanedName = NameHelper.CleanName(workflowName);
+        return CancelWorkflowAsync(cleanedName, workflowName, id, reason, cancellationToken);
+    }
+
+    private async ValueTask CancelWorkflowAsync(string cleanedName, string rawName, Guid id, string? reason, CancellationToken cancellationToken)
+    {
         var (data, headers) = await messageSerializer.EncodeAsync<string?>(reason);
-        headers ??=[];
+        headers ??= [];
         headers.TryAdd(Constants.WorkflowNameHeader, rawName);
         await connection.PublishMessageAsync(new(
             data,

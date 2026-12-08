@@ -235,5 +235,6 @@ namespace JetFlow.Interfaces
             where TWorkflow : IWorkflow;
         ValueTask CancelWorkflowAsync<TWorkflow,TInput>(Guid workflowId,string? reason = null, CancellationToken cancellationToken = default)
             where TWorkflow : IWorkflow<TInput>;
+        ValueTask CancelWorkflowAsync(string workflowName, Guid workflowId, string? reason = null, CancellationToken cancellationToken = default);
     }
 }

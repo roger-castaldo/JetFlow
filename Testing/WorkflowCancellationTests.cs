@@ -1,16 +1,11 @@
 ﻿using JetFlow.Attributes;
 using JetFlow.Configs;
-using JetFlow.Data;
 using JetFlow.Helpers;
 using JetFlow.Interfaces;
-using JetFlow.Serializers;
 using JetFlow.Testing.Helpers;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Net;
-using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Text.Json;
 
 namespace JetFlow.Testing;
@@ -228,6 +223,126 @@ public class WorkflowCancellationTests
 
         await Task.Delay(TimeSpan.FromSeconds(30)); //ensuring workflow is suspended
         await connection.CancelWorkflowAsync<SuspendingWorkflow>(runId!.Value, CancelMessage, CancellationToken.None);
+        var result = await resultTask;
+
+        // Assert
+        Assert.IsNotNull(result);
+        await Task.Delay(TimeSpan.FromSeconds(10)); //ensuring archive exists
+
+        //Verify
+        var archiveStore = await objContext.GetObjectStoreAsync(subjectMapper.WorkflowArchiveObjectstore);
+        var archiveData = await archiveStore.GetBytesAsync($"{NameHelper.GetWorkflowName<SuspendingWorkflow>().cleanedName}/{runId}");
+        var archive = JsonSerializer.Deserialize<ArchivedWorkflow>(archiveData, Constants.JsonOptions);
+        Assert.AreEqual(runId, archive.ID);
+        Assert.IsNull(archive.SchedulerId);
+        Assert.IsFalse(archive.IsSuccessful);
+        Assert.AreEqual(NameHelper.GetWorkflowName<SuspendingWorkflow>().rawName, archive.Name);
+        Assert.HasCount(1, archive.Steps);
+        Assert.AreEqual(WorkflowStepTypes.Suspended, archive.Steps[0].Type);
+        Assert.AreEqual(new WorkflowCancelledException(CancelMessage).Message, archive.ErrorMessage);
+
+        //cleanup
+        await ((IAsyncDisposable)connection).DisposeAsync();
+    }
+
+    [WorkflowName("Suspending Workflow With Input")]
+    private sealed class SuspendingWorkflowWithInput : IWorkflow<string>
+    {
+        async ValueTask IWorkflow<string>.ExecuteAsync(IWorkflowContext context, string input)
+        {
+            await context.SuspendAsync();
+            await context.WaitAsync(TimeSpan.FromMinutes(10));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(null, DisplayName = "Default Namespace")]
+    [DataRow(TestNamespace, DisplayName = "Supplied Namespace")]
+    public async Task ExecuteWorkflowWithInputWhereCancelComesDuringSuspended(string? namespaceValue)
+    {
+        Assert.IsNotNull(natsTestHarness);
+        //Arrange
+        Guid? runId = null;
+        var subjectMapper = new SubjectMapper(namespaceValue);
+        var options = natsTestHarness.Options;
+        var natsConnection = new NatsConnection(options);
+        var jsContext = new NatsJSContext(natsConnection);
+        var objContext = jsContext.CreateObjectStoreContext();
+        var connectionOptions = new ConnectionOptions(natsConnection, jsContext)
+        {
+            Namespace = namespaceValue
+        };
+        var connection = await Connection.CreateInstanceAsync(connectionOptions);
+        await connection.RegisterWorkflowAsync<SuspendingWorkflowWithInput, string>(new() { CompletionAction = WorkflowCompletionActions.Archive });
+
+        //Act
+        var resultTask = WorkflowsHelper.StartWorkflowAndWaitForArchive<SuspendingWorkflowWithInput>(
+            natsConnection,
+            subjectMapper,
+            async () =>
+            {
+                runId = await connection.StartWorkflowAsync<SuspendingWorkflowWithInput, string>(new("test input"));
+                return runId;
+            }
+        );
+
+        await Task.Delay(TimeSpan.FromSeconds(30)); //ensuring workflow is suspended
+        await connection.CancelWorkflowAsync<SuspendingWorkflowWithInput, string>(runId!.Value, CancelMessage, CancellationToken.None);
+        var result = await resultTask;
+
+        // Assert
+        Assert.IsNotNull(result);
+        await Task.Delay(TimeSpan.FromSeconds(10)); //ensuring archive exists
+
+        //Verify
+        var archiveStore = await objContext.GetObjectStoreAsync(subjectMapper.WorkflowArchiveObjectstore);
+        var archiveData = await archiveStore.GetBytesAsync($"{NameHelper.GetWorkflowName<SuspendingWorkflowWithInput>().cleanedName}/{runId}");
+        var archive = JsonSerializer.Deserialize<ArchivedWorkflow>(archiveData, Constants.JsonOptions);
+        Assert.AreEqual(runId, archive.ID);
+        Assert.IsNull(archive.SchedulerId);
+        Assert.IsFalse(archive.IsSuccessful);
+        Assert.AreEqual(NameHelper.GetWorkflowName<SuspendingWorkflowWithInput>().rawName, archive.Name);
+        Assert.HasCount(1, archive.Steps);
+        Assert.AreEqual(WorkflowStepTypes.Suspended, archive.Steps[0].Type);
+        Assert.AreEqual(new WorkflowCancelledException(CancelMessage).Message, archive.ErrorMessage);
+
+        //cleanup
+        await ((IAsyncDisposable)connection).DisposeAsync();
+    }
+
+    [TestMethod]
+    [DataRow(null, DisplayName = "Default Namespace")]
+    [DataRow(TestNamespace, DisplayName = "Supplied Namespace")]
+    public async Task ExecuteWorkflowWhereCancelUsesWorkflowName(string? namespaceValue)
+    {
+        Assert.IsNotNull(natsTestHarness);
+        //Arrange
+        Guid? runId = null;
+        var subjectMapper = new SubjectMapper(namespaceValue);
+        var options = natsTestHarness.Options;
+        var natsConnection = new NatsConnection(options);
+        var jsContext = new NatsJSContext(natsConnection);
+        var objContext = jsContext.CreateObjectStoreContext();
+        var connectionOptions = new ConnectionOptions(natsConnection, jsContext)
+        {
+            Namespace = namespaceValue
+        };
+        var connection = await Connection.CreateInstanceAsync(connectionOptions);
+        await connection.RegisterWorkflowAsync<SuspendingWorkflow>(new() { CompletionAction = WorkflowCompletionActions.Archive });
+
+        //Act
+        var resultTask = WorkflowsHelper.StartWorkflowAndWaitForArchive<SuspendingWorkflow>(
+            natsConnection,
+            subjectMapper,
+            async () =>
+            {
+                runId = await connection.StartWorkflowAsync<SuspendingWorkflow>();
+                return runId;
+            }
+        );
+
+        await Task.Delay(TimeSpan.FromSeconds(30)); //ensuring workflow is suspended
+        await connection.CancelWorkflowAsync(NameHelper.GetWorkflowName<SuspendingWorkflow>().rawName, runId!.Value, CancelMessage, CancellationToken.None);
         var result = await resultTask;
 
         // Assert

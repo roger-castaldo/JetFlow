@@ -18,7 +18,14 @@ public sealed class ConnectionOptions
         {
             DrainSubscriptionsOnDispose = true,
             ConsumerDrainOnDisposeTimeout = TimeSpan.FromSeconds(20),
-            DrainPingTimeout = TimeSpan.FromSeconds(5)
+            DrainPingTimeout = TimeSpan.FromSeconds(5),
+            // Retry indefinitely after disconnection
+            MaxReconnectRetry = -1,
+            // Exponential backoff between retries
+            ReconnectWaitMin = TimeSpan.FromSeconds(1),
+            ReconnectWaitMax = TimeSpan.FromSeconds(5),
+            // Do not fail publishes immediately during disconnection
+            PublishTimeoutOnDisconnected = false
         })) {
         CanDisposeConnection = true;
     }

@@ -448,6 +448,77 @@ public class WorkflowExecutionTests
         Assert.IsTrue(AllActivityResultsWorkflow.RanWait);
     }
 
+    [WorkflowName("Workflow with Suspension")]
+    private sealed class WorkflowWithSuspension : IWorkflow
+    {
+        async ValueTask IWorkflow.ExecuteAsync(IWorkflowContext context)
+        {
+            await context.SuspendAsync();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(null, DisplayName = "Default Namespace")]
+    [DataRow(TestNamespace, DisplayName = "Supplied Namespace")]
+    public async Task ExecuteWorkflowWithSuspension(string? namespaceValue)
+    {
+        Assert.IsNotNull(natsTestHarness);
+        //Arrange
+        var resumeMessage = "Test Resumed";
+        var runId = Guid.Empty;
+        var subjectMapper = new SubjectMapper(namespaceValue);
+        var options = natsTestHarness.Options;
+        var natsConnection = new NatsConnection(options);
+        var jsContext = new NatsJSContext(natsConnection);
+        var objContext = jsContext.CreateObjectStoreContext();
+        var connectionOptions = new ConnectionOptions(natsConnection, jsContext)
+        {
+            Namespace = namespaceValue
+        };
+        var connection = await Connection.CreateInstanceAsync(connectionOptions);
+        await connection.RegisterWorkflowAsync<WorkflowWithSuspension>(new()
+        {
+            CompletionAction = WorkflowCompletionActions.Archive
+        },cancellationToken: TestContext.CancellationToken);
+        //Act
+        var resultTask = WorkflowsHelper.StartWorkflowAndWaitForArchive<WorkflowWithSuspension>(
+            natsConnection,
+            subjectMapper,
+            async () =>
+            {
+                runId = await connection.StartWorkflowAsync<WorkflowWithSuspension>();
+                return runId;
+            }
+        );
+
+        await Task.Delay(TimeSpan.FromMinutes(1));
+
+        await connection.ResumeWorkflowAsync<WorkflowWithSuspension>(runId, message: resumeMessage, cancellationToken: TestContext.CancellationToken);
+
+        var result = await resultTask;
+
+        // Assert
+        Assert.IsNotNull(result);
+        await Task.Delay(TimeSpan.FromSeconds(10)); //ensuring archive exists
+
+        //Verify
+        var archiveStore = await objContext.GetObjectStoreAsync(subjectMapper.WorkflowArchiveObjectstore, TestContext.CancellationToken);
+        var archiveData = await archiveStore.GetBytesAsync($"{NameHelper.GetWorkflowName<WorkflowWithSuspension>().cleanedName}/{runId}", TestContext.CancellationToken);
+        var archive = JsonSerializer.Deserialize<ArchivedWorkflow>(archiveData, Constants.JsonOptions);
+        Assert.AreEqual(runId, archive.ID);
+        Assert.IsNull(archive.SchedulerId);
+        Assert.IsTrue(archive.IsSuccessful);
+        Assert.AreEqual(NameHelper.GetWorkflowName<WorkflowWithSuspension>().rawName, archive.Name);
+        Assert.AreEqual(WorkflowCompletionActions.Archive, archive.Options.CompletionAction);
+        Assert.AreNotEqual(archive.StartedAt.ToString("yyyy-MM-dd HH:mm:ss.fff"), archive.FinishedAt.ToString("yyyy-MM-dd HH:mm:ss.fff"));
+        Assert.HasCount(1, archive.Steps);
+        Assert.AreEqual(WorkflowStepTypes.Suspended, archive.Steps[0].Type);
+        Assert.AreEqual(resumeMessage, archive.Steps[0].Input?.ToString());
+
+        //cleanup
+        await ((IAsyncDisposable)connection).DisposeAsync();
+    }
+
     [TestMethod]
     [DataRow(null)]
     [DataRow(TestNamespace)]

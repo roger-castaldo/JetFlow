@@ -5,8 +5,8 @@ export const GetConfig = async () => {
     throw 'Unable to get config';
 }
 
-export const HasPermission = async(permission) => {
-    let result = await fetch('/jetflow/hasPermission',{
+export const HasPermission = async(permission, namespace) => {
+    let result = await fetch(`/jetflow/hasPermission${namespace ? `?ns=${namespace}` : ''}`,{
         method:'POST',
         body:JSON.stringify(permission),
         headers:{

@@ -21,16 +21,13 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
         WorkflowEventTypes.Resumed,
         WorkflowEventTypes.Cancelled
     ];
-    private static readonly WorkflowEventTypes[] EndOperations = [
-        WorkflowEventTypes.End
-    ];
     protected TWorkflow Workflow = (serviceProvider!=null ? ActivatorUtilities.CreateInstance<TWorkflow>(serviceProvider) : Activator.CreateInstance<TWorkflow>())!;
 
     protected MessageSerializer MessageSerializer => messageSerializer;
 
     protected override async ValueTask ProcessMessageAsync(EventMessage message)
     {
-        if (EndOperations.Any(m => Equals(m, message.WorkflowEventType)))
+        if (Equals(WorkflowEventTypes.End,message.WorkflowEventType))
         {
             try
             {
@@ -46,6 +43,7 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
         {
             bool isCompleted = false;
             EventMessage? startMessage = null;
+            var ackMessage = true;
             try
             {
                 if (!ValidOperations.Any(m => Equals(m, message.WorkflowEventType)))
@@ -92,6 +90,13 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
             {
                 // handle workflow suspension by doing nothing
             }
+            catch (Exception ex) when (NatsResilienceHelper.IsTransient(ex))
+            {
+                ackMessage = false;
+
+                // Log infrastructure failure.
+                // Do not publish a workflow failure event.
+            }
             catch (Exception ex)
             {
                 Activity.Current?.SetStatus(ActivityStatusCode.Error, ex.Message);
@@ -99,7 +104,10 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
                 await MetricsHelper.EndWorkflowAsync(message.WorkflowName, false, message.MessageID, CancellationToken);
                 await ServiceConnection.EndWorkflowAsync(startMessage, message, new(DateTime.UtcNow, ex.Message), CancellationToken);
             }
-            await message.AckAsync(CancellationToken);
+            if (ackMessage)
+                await message.AckAsync(CancellationToken);
+            else
+                await message.NakAsync(CancellationToken);
             if (isCompleted)
             {
                 HistoryCacheHelper.EndWorkflow(message);
@@ -123,6 +131,31 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
         var options = InternalsSerializer.DeserializeWorkflowOptions(config.Data!)!;
         if (Equals(options.CompletionAction, WorkflowCompletionActions.Archive))
         {
+            var archiveKeepAlive = new CancellationTokenSource();
+            var keepaliveTask = Task.Run(async () =>
+            {
+                while (!archiveKeepAlive.IsCancellationRequested)
+                {
+                    try
+                    {
+
+                        await Task.Delay(
+                            TimeSpan.FromSeconds(30),
+                            archiveKeepAlive.Token);
+
+                        await message.InProgressAsync(archiveKeepAlive.Token);
+                    }
+                    catch (OperationCanceledException)
+                        when (archiveKeepAlive.IsCancellationRequested)
+                    {
+                        // Expected shutdown.
+                    }
+                    catch (Exception)
+                    {
+                        //bury error, we don't want to fail the workflow because of this
+                    }
+                }
+            });
             await ServiceConnection.ArchiveStore.PutAsync(
                 WorkflowHelper.WorkflowArchivePath(message),
                 InternalsSerializer.SerializeWorkflowArchive(await WorkflowHelper.ProduceArchivedWorkflowAsync(
@@ -136,6 +169,8 @@ internal abstract class AWorkflowSubscription<TWorkflow>(
                 CancellationToken
             );
             await ServiceConnection.MarkWorkflowArchived(message, CancellationToken);
+            await archiveKeepAlive.CancelAsync();
+            await keepaliveTask;
         }
         await ServiceConnection.MarkWorkflowForPurge(message, options.PurgeDelay, CancellationToken);
     }

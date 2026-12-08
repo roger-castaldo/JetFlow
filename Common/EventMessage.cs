@@ -36,9 +36,9 @@ internal record EventMessage
             msg.Headers, 
             await MessagesHelper.RetrieveMessageDataAsync(largeMessageStore, msg.Data, cancellationToken), 
             msg.Metadata,
-            async(token)=>await msg.AckAsync(cancellationToken: token),
-            async (token) => await msg.NakAsync(cancellationToken: token),
-            async (token) => await msg.AckProgressAsync(cancellationToken: token)
+            (token) => NatsResilienceHelper.ExecuteAsync((token)=> msg.AckAsync(new AckOpts { DoubleAck = true }, cancellationToken: token), cancellationToken:cancellationToken),
+            (token) => NatsResilienceHelper.ExecuteAsync((token) => msg.NakAsync(new AckOpts { DoubleAck = true }, cancellationToken: token), cancellationToken: cancellationToken),
+            (token) => NatsResilienceHelper.ExecuteAsync((token) => msg.AckProgressAsync(new AckOpts { DoubleAck = true }, cancellationToken: token), cancellationToken: cancellationToken)
         );
 
     public static async ValueTask<EventMessage> CreateMessageAsync(INatsObjStore largeMessageStore, WorkflowHistoryMessage msg, ReadOnlyMemory<byte>? data, CancellationToken cancellationToken)

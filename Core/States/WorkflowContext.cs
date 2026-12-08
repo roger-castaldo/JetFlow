@@ -2,8 +2,6 @@
 using JetFlow.Helpers;
 using JetFlow.Interfaces;
 using JetFlow.Serializers;
-using Microsoft.Extensions.Caching.Memory;
-using NATS.Client.JetStream;
 using System.Diagnostics;
 using static JetFlow.EventMessage;
 
@@ -23,7 +21,6 @@ internal class WorkflowContext
     public bool IsSuspended => history.IsSuspended;
     private readonly string workflowEndSubject;
     private readonly string cancelledSubject;
-    private readonly string suspendedSubject;
 
 
     private WorkflowContext(ServiceConnection serviceConnection, SubjectMapper subjectMapper, 
@@ -36,32 +33,32 @@ internal class WorkflowContext
         this.history = history;
         workflowEndSubject = subjectMapper.WorkflowEnd(message.WorkflowSubjectName, message.WorkflowId);
         cancelledSubject = subjectMapper.WorkflowCancelled(message.WorkflowSubjectName, message.WorkflowId);
-        suspendedSubject = subjectMapper.WorkflowSuspended(message.WorkflowSubjectName, message.WorkflowId);
     }
 
     internal static async ValueTask<WorkflowContext> LoadAsync(ServiceConnection serviceConnection, SubjectMapper subjectMapper,
         MessageSerializer messageSerializer, MetricsHelper metricsHelper, EventMessage message)
     {
-        var history = HistoryCacheHelper.ObtainHistory(message, subjectMapper);
-        var start = Stopwatch.GetTimestamp();
-        await using var enumerable = await serviceConnection.QueryStreamAsync(subjectMapper.WorkflowEventsStreamsName,
-                false,
-                history.LastSequenceNumber,
-                subjectMapper.WorkflowConfigure(message.WorkflowSubjectName, message.WorkflowId),
-                subjectMapper.WorkflowStart(message.WorkflowSubjectName, message.WorkflowId),
-                subjectMapper.WorkflowEnd(message.WorkflowSubjectName, message.WorkflowId),
-                subjectMapper.WorkflowDelayEnd(message.WorkflowSubjectName, message.WorkflowId),
-                subjectMapper.WorkflowStepEnd(message.WorkflowSubjectName, message.WorkflowId, "*", "*"),
-                subjectMapper.WorkflowStepEnd(message.WorkflowSubjectName, message.WorkflowId, "*", "*", "*"),
-                subjectMapper.WorkflowSuspended(message.WorkflowSubjectName, message.WorkflowId),
-                subjectMapper.WorkflowCancelled(message.WorkflowSubjectName, message.WorkflowId)
-            );
-        var add = true;
         var configureSubject = subjectMapper.WorkflowConfigure(message.WorkflowSubjectName, message.WorkflowId);
         var startSubject = subjectMapper.WorkflowStart(message.WorkflowSubjectName, message.WorkflowId);
         var cancelledSubject = subjectMapper.WorkflowCancelled(message.WorkflowSubjectName, message.WorkflowId);
         var suspendedSubject = subjectMapper.WorkflowSuspended(message.WorkflowSubjectName, message.WorkflowId);
         var resumedSubject = subjectMapper.WorkflowResumed(message.WorkflowSubjectName, message.WorkflowId);
+        var history = HistoryCacheHelper.ObtainHistory(message, subjectMapper);
+        var start = Stopwatch.GetTimestamp();
+        await using var enumerable = await serviceConnection.QueryStreamAsync(subjectMapper.WorkflowEventsStreamsName,
+                false,
+                history.LastSequenceNumber,
+                configureSubject,
+                startSubject,
+                subjectMapper.WorkflowEnd(message.WorkflowSubjectName, message.WorkflowId),
+                subjectMapper.WorkflowDelayEnd(message.WorkflowSubjectName, message.WorkflowId),
+                subjectMapper.WorkflowStepEnd(message.WorkflowSubjectName, message.WorkflowId, "*", "*"),
+                subjectMapper.WorkflowStepEnd(message.WorkflowSubjectName, message.WorkflowId, "*", "*", "*"),
+                suspendedSubject,
+                resumedSubject,
+                cancelledSubject
+            );
+        var add = true;
         await foreach(var msg in enumerable)
         {
             if (Equals(msg.Subject, configureSubject))
@@ -100,7 +97,7 @@ internal class WorkflowContext
             return null;
         var result = history[index];
         index++;
-        if (Equals(result.Subject, cancelledSubject) || Equals(result.Subject, suspendedSubject))
+        if (Equals(result.Subject, cancelledSubject))
             return await GetNextMessageAsync(cancellationToken);
         if (Equals(result.Subject, workflowEndSubject))
             throw new WorkflowEndedException();
@@ -252,6 +249,7 @@ internal class WorkflowContext
             {
                 if (!Equals(msg.WorkflowEventType, WorkflowEventTypes.Resumed))
                     throw new Exception();
+                return;
             }
         }
         await serviceConnection.SuspendWorkflowAsync(message, index, cancellationToken);

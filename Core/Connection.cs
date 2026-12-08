@@ -254,6 +254,8 @@ public static class Connection
             => serviceConnection.CancelWorkflowAsync<TWorkflow>(workflowId, reason, cancellationToken);
         ValueTask IConnection.CancelWorkflowAsync<TWorkflow, TInput>(Guid workflowId, string? reason, CancellationToken cancellationToken)
             => serviceConnection.CancelWorkflowAsync<TWorkflow>(workflowId, reason, cancellationToken);
+        ValueTask IConnection.CancelWorkflowAsync(string workflowName, Guid workflowId, string? reason, CancellationToken cancellationToken)
+            => serviceConnection.CancelWorkflowAsync(workflowName, workflowId, reason, cancellationToken);
 
         private async ValueTask ProcessShutdownAsync()
         {

@@ -470,6 +470,8 @@ public class QueryTests
         var options = natsTestHarness.Options;
         var natsConnection = new NatsConnection(options);
         var jsContext = new NatsJSContext(natsConnection);
+        Guid withInput = Guid.Empty;
+        Guid withoutInput = Guid.Empty;
         // Act
         var connection = await Connection.CreateInstanceAsync(new(natsConnection, jsContext)
         {
@@ -488,8 +490,24 @@ public class QueryTests
         // Assert
         Assert.IsNotNull(connection);
 
-        var withInput = await connection.StartWorkflowAsync<SuspendingWorkflowWithInput, string>(new("firstRun") {});
-        var withoutInput = await connection.StartWorkflowAsync<SuspendingWorkflowWithoutInput>(new() { });
+        var withTask = WorkflowsHelper.StartWorkflowAndWaitForPurge<SuspendingWorkflowWithInput>(
+            natsConnection,
+            subjectMapper,
+            async () =>
+            {
+                withInput = await connection.StartWorkflowAsync<SuspendingWorkflowWithInput, string>(new("firstRun") { });
+                return withInput;
+            }
+        );
+        var withoutTask = WorkflowsHelper.StartWorkflowAndWaitForPurge<SuspendingWorkflowWithoutInput>(
+            natsConnection,
+            subjectMapper,
+            async () =>
+            {
+                withoutInput = await connection.StartWorkflowAsync<SuspendingWorkflowWithoutInput>(new() { });
+                return withoutInput;
+            }
+        );
 
         //delay for suspends
         await Task.Delay(TimeSpan.FromSeconds(30));
@@ -505,7 +523,7 @@ public class QueryTests
         await connection.ResumeWorkflowAsync<SuspendingWorkflowWithoutInput>(withoutInput);
         await connection.ResumeWorkflowAsync<SuspendingWorkflowWithInput, string>(withInput);
 
-        await Task.Delay(TimeSpan.FromSeconds(30));
+        _ = await Task.WhenAll(withTask, withoutTask);
 
         workflow = await observationConnection.LoadWorkflowAsync<SuspendingWorkflowWithInput, string>(instanceNamespace, withInput);
         Assert.IsFalse(workflow.HasValue);

@@ -1,6 +1,4 @@
-﻿using Aspire.Hosting.ApplicationModel;
-
-namespace AppHost.NUI;
+﻿namespace AppHost.NUI;
 
 public class NuiResource(string name) : ContainerResource(name)
 {

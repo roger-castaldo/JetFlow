@@ -112,7 +112,7 @@ public class TelemetryTests
             (Equals(t.Key, TraceConstants.WorkflowNameTag) && Equals(t.Value, name.rawName))
             || (Equals(t.Key, TraceConstants.WorkflowIdTag) && Equals(t.Value, runId.ToString()))
         ));
-        Assert.HasCount(2, start.Events);
+        Assert.HasCount(2, start.Events); //configure is showing twice??
         Assert.IsTrue(start.Events.All(e =>
             Equals(e.Name, TraceConstants.MessagePublished)
             && (

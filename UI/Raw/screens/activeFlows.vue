@@ -19,15 +19,16 @@
                 <tr v-for="flow in flows" :key="flow.id">
                     <td>{{ flow.schedulerId }}</td>
                     <td>{{ formatTime(flow.startedAt) }}</td>
-                    <td>{{ flow.options.completionAction }}{{ flow.options.purgeDelay!==null ? translate('common.purgedelay',{delay:flow.options.purgeDelay}) : ''}}</td>
-                    <td>{{ flow.options.errorOnActivityTimeout ? translate('common.fail') : translate('common.continue') }}</td>
-                    <td>{{ flow.options.errorOnActivityFailure ? translate('common.fail') : translate('common.continue') }}</td>
+                    <td>{{ flow.options?.completionAction }}{{ flow.options.purgeDelay!==null ? translate('common.purgedelay',{delay:flow.options.purgeDelay}) : ''}}</td>
+                    <td>{{ flow.options?.errorOnActivityTimeout ? translate('common.fail') : translate('common.continue') }}</td>
+                    <td>{{ flow.options?.errorOnActivityFailure ? translate('common.fail') : translate('common.continue') }}</td>
                     <td>{{ shrinkString(JSON.stringify(flow.arguments, null, 2), 100) }}</td>
                     <td>{{ shrinkString(JSON.stringify(flow.metaData, null, 2), 100) }}</td>
                     <td>{{ flow.steps.length }}</td>
                     <td>{{ getCurrentStep(flow.steps) }}</td>
                     <td>
                         <Button icon="magnifying-glass-plus" title="Details" :size="Sizes.small" @click="currentWorkflow=flow"/>
+                        <CancelButton v-if="canCancelFlows" :size="Sizes.small" @click="cancelWorkflow(flow)"/>
                     </td>
                 </tr>
             </template>
@@ -38,10 +39,10 @@
 <script setup>
     import InfiniteTable from '../components/InfiniteTable.vue';
     import WorkflowDetails from '../components/WorkflowDetails.vue';
-    import {GetActiveFlows} from 'services';
-    import {Constants, shrinkString} from 'mixins';
-    import {ref, inject, watch} from 'vue';
-    import {Button, Sizes} from 'components';
+    import {GetActiveFlows, HasPermission} from 'services';
+    import {Constants, shrinkString, Constants} from 'mixins';
+    import {ref, inject, watch, onMounted} from 'vue';
+    import {Button, Sizes, CancelButton} from 'components';
     import {translate, formatTime} from '../i18n';
 
     const currentNamespace = inject(Constants.namespaceName);
@@ -55,6 +56,7 @@
     const hasMore = ref(true);
     const loading = ref(false);
     const tableRef = ref(null);
+    const canCancelFlows = ref(false);
 
     const loadMore = async () => {
         loading.value = true;
@@ -80,13 +82,25 @@
         }
     };
 
+    const cancelWorkflow = async (flow) => {
+        if (confirm(translate('screens.activeFlows.cancelconfirm',{id:flow.id}))){
+            await CancelFlow(currentNamespace.value, flow.id);
+            flows.value = flows.value.filter(f => f.id !== flow.id);
+        }
+    };
+
     watch(currentNamespace,async ()=>{
+        canCancelFlows.value = await HasPermission(Constants.permissions.CancelFlows, currentNamespace.value);
         flows.value=[];
         hasMore.value=true;
         lastOffset.value=0;
         if (tableRef?.value.isAtEnd){
             await loadMore();
         }
+    });
+
+    onMounted(async ()=>{
+        canCancelFlows.value = await HasPermission(Constants.permissions.CancelFlows, currentNamespace.value);
     });
     
 </script>

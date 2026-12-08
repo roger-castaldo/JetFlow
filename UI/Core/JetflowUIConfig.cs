@@ -13,8 +13,11 @@ public enum SkinTypes
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum Permissions
 {
+    AccessNamespace,
     ModifyNamespaces,
-    ModifyArguments
+    ModifyArguments,
+    ModifySchedules,
+    CancelWorkflows
 }
 
 public sealed record JetflowUIConfig
@@ -23,7 +26,5 @@ public sealed record JetflowUIConfig
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public SkinTypes Skin { get; init; } = SkinTypes.Lumen;
     [JsonIgnore()]
-    public Func<HttpContext, Permissions, ValueTask<bool>>? PermissionCheck { get; init; } = null;
-    [JsonIgnore()]
-    public Func<HttpContext, string?, ValueTask<bool>>? NamespaceAccessCheck { get; init; } = null;
+    public Func<HttpContext, Permissions, string?, ValueTask<bool>>? CheckNamespacePermission { get; init; } = null;
 }

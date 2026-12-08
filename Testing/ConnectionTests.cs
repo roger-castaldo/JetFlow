@@ -265,7 +265,8 @@ public class ConnectionTests
             subjectMapper.WorkflowDelayEnd(NameHelper.GetWorkflowName<WorkflowWithNoInput>().cleanedName, "*"),
             subjectMapper.WorkflowStepEnd(NameHelper.GetWorkflowName<WorkflowWithNoInput>().cleanedName, "*", "*","*"),
             subjectMapper.WorkflowStepEnd(NameHelper.GetWorkflowName<WorkflowWithNoInput>().cleanedName, "*", "*","*", "*"),
-            subjectMapper.WorkflowResumed(NameHelper.GetWorkflowName<WorkflowWithNoInput>().cleanedName, "*")
+            subjectMapper.WorkflowResumed(NameHelper.GetWorkflowName<WorkflowWithNoInput>().cleanedName, "*"),
+            subjectMapper.WorkflowCancelled(NameHelper.GetWorkflowName<WorkflowWithNoInput>().cleanedName, "*")
         ]));
         Assert.AreEqual(ConsumerConfigAckPolicy.Explicit, workflowConsumer.Info.Config.AckPolicy);
         Assert.IsNotNull(workflowConsumer.Info.Config.Metadata);
@@ -283,7 +284,8 @@ public class ConnectionTests
             subjectMapper.WorkflowDelayEnd(NameHelper.GetWorkflowName<WorkflowWithInput>().cleanedName, "*"),
             subjectMapper.WorkflowStepEnd(NameHelper.GetWorkflowName<WorkflowWithInput>().cleanedName, "*", "*", "*"),
             subjectMapper.WorkflowStepEnd(NameHelper.GetWorkflowName<WorkflowWithInput>().cleanedName, "*", "*", "*", "*"),
-            subjectMapper.WorkflowResumed(NameHelper.GetWorkflowName<WorkflowWithInput>().cleanedName, "*")
+            subjectMapper.WorkflowResumed(NameHelper.GetWorkflowName<WorkflowWithInput>().cleanedName, "*"),
+            subjectMapper.WorkflowCancelled(NameHelper.GetWorkflowName<WorkflowWithInput>().cleanedName, "*")
         ]));
         Assert.AreEqual(ConsumerConfigAckPolicy.Explicit, workflowWithInputConsumer.Info.Config.AckPolicy);
         Assert.IsNotNull(workflowWithInputConsumer.Info.Config.Metadata);

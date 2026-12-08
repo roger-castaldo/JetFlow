@@ -2,7 +2,6 @@
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
-using System.Diagnostics;
 using System.Text.Json;
 
 namespace JetFlow;
@@ -222,13 +221,19 @@ internal class InternalNatsConnection(INatsConnection connection, INatsJSContext
 
     private async ValueTask BeginBatchAsync(string subject, byte[] data, NatsHeaders headers, CancellationToken cancellationToken)
     {
-        var response = await connection.RequestAsync<byte[], byte[]>(
-            subject,
-            data,
-            headers: headers,
-            cancellationToken: cancellationToken);
+        var response = await NatsResilienceHelper.ExecuteAsync<NatsMsg<byte[]>>(async (ct) =>
+        {
+            var result = await connection.RequestAsync<byte[], byte[]>(
+                subject,
+                data,
+                headers: headers,
+                cancellationToken: ct);
 
-        response.EnsureSuccess();
+            result.EnsureSuccess();
+
+            return result;
+        }, cancellationToken: cancellationToken);
+        
 
         // NATS.Net represents an empty payload as null.
         // Either representation indicates batch acceptance.
@@ -288,13 +293,19 @@ internal class InternalNatsConnection(INatsConnection connection, INatsJSContext
 
     private async ValueTask PublishMessageAsync(string subject, byte[] data, NatsHeaders headers, CancellationToken cancellationToken, bool ensureSuccess=true)
     {
-        if (ensureSuccess)
-        {
-            var result = await jsContext.PublishAsync<byte[]>(subject, data, headers: headers, cancellationToken: cancellationToken);
-            result.EnsureSuccess();
-        }else
-            await connection.PublishAsync<byte[]>(subject, data, headers:headers, cancellationToken: cancellationToken);
-        TraceHelper.AddPublishEvent(subject);
+        await NatsResilienceHelper.ExecuteAsync(
+            async ct =>
+            {
+                if (ensureSuccess)
+                {
+                    var result = await jsContext.PublishAsync<byte[]>(subject, data, headers: headers, cancellationToken: ct);
+                    result.EnsureSuccess();
+                }
+                else
+                    await connection.PublishAsync<byte[]>(subject, data, headers: headers, cancellationToken: ct);
+                TraceHelper.AddPublishEvent(subject);
+            },
+            cancellationToken: cancellationToken);
     }
     public static string GetMessageID(NatsHeaders? headers)
         => (headers?.TryGetValue(Constants.NatsMessageIdHeader, out var id)==true ? id.ToString() : string.Empty);
